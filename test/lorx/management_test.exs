@@ -18,7 +18,7 @@ defmodule Lorx.ManagementTest do
     test "list_schedules/0 returns all schedules" do
       device = device_fixture()
       schedule = schedule_fixture(%{device_id: device.id})
-      assert Management.list_schedules() == [schedule]
+      assert Management.list_schedules() == [Repo.preload(schedule, :device)]
     end
 
     test "get_schedule!/1 returns the schedule with given id" do

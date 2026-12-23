@@ -8,7 +8,7 @@ import Config
 config :lorx, Lorx.Repo,
   username: "postgres",
   password: "postgres",
-  hostname: "localhost",
+  hostname: System.get_env("DB_HOST", "localhost"),
   database: "lorx_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2
@@ -19,6 +19,16 @@ config :lorx, LorxWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}, port: 4002],
   secret_key_base: "thh4JxPvbqIjDhPJjy197DAszhV+V/8HOkBP5/8YUUTXhh0o9QWN5o+dws35tYko",
   server: false
+
+# Never contact real devices from tests: every request made through Tesla is
+# answered by an in-memory stub.
+config :tesla, adapter: Lorx.FakeDeviceAdapter
+
+config :lorx, :device,
+  polling_interval: 900_000,
+  saving_interval: 900_000,
+  pm_ip: "power-meter.test",
+  external_temp_ip: nil
 
 # In test we don't send emails
 config :lorx, Lorx.Mailer, adapter: Swoosh.Adapters.Test

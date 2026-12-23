@@ -19,6 +19,12 @@ defmodule LorxWeb.ScheduleControllerTest do
     end_time: nil
   }
 
+  # The form always submits one top-level checkbox parameter per day.
+  @days Map.new(
+          ~w(monday tuesday wednesday thursday friday saturday sunday),
+          &{&1, "true"}
+        )
+
   describe "index" do
     test "lists all schedules", %{conn: conn} do
       conn = get(conn, ~p"/schedules")
@@ -38,7 +44,11 @@ defmodule LorxWeb.ScheduleControllerTest do
       device = device_fixture()
 
       conn =
-        post(conn, ~p"/schedules", schedule: Map.merge(@create_attrs, %{device_id: device.id}))
+        post(
+          conn,
+          ~p"/schedules",
+          with_days(Map.merge(@create_attrs, %{device_id: device.id}))
+        )
 
       assert %{id: id} = redirected_params(conn)
       assert redirected_to(conn) == ~p"/schedules/#{id}"
@@ -48,7 +58,7 @@ defmodule LorxWeb.ScheduleControllerTest do
     end
 
     test "renders errors when data is invalid", %{conn: conn} do
-      conn = post(conn, ~p"/schedules", schedule: @invalid_attrs)
+      conn = post(conn, ~p"/schedules", with_days(@invalid_attrs))
       assert html_response(conn, 200) =~ "New Schedule"
     end
   end
@@ -66,7 +76,7 @@ defmodule LorxWeb.ScheduleControllerTest do
     setup [:create_schedule]
 
     test "redirects when data is valid", %{conn: conn, schedule: schedule} do
-      conn = put(conn, ~p"/schedules/#{schedule}", schedule: @update_attrs)
+      conn = put(conn, ~p"/schedules/#{schedule}", with_days(@update_attrs))
       assert redirected_to(conn) == ~p"/schedules/#{schedule}"
 
       conn = get(conn, ~p"/schedules/#{schedule}")
@@ -74,7 +84,7 @@ defmodule LorxWeb.ScheduleControllerTest do
     end
 
     test "renders errors when data is invalid", %{conn: conn, schedule: schedule} do
-      conn = put(conn, ~p"/schedules/#{schedule}", schedule: @invalid_attrs)
+      conn = put(conn, ~p"/schedules/#{schedule}", with_days(@invalid_attrs))
       assert html_response(conn, 200) =~ "Edit Schedule"
     end
   end
@@ -91,6 +101,8 @@ defmodule LorxWeb.ScheduleControllerTest do
       end
     end
   end
+
+  defp with_days(attrs), do: Map.put(@days, "schedule", attrs)
 
   defp create_device(_) do
     device = device_fixture()

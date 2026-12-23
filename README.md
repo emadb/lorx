@@ -248,6 +248,10 @@ Environment config keys (example):
 
 ## 12. Testing
 
+Tests need PostgreSQL (`docker compose up -d db`). Set `DB_HOST` if it is not on
+`localhost`. They never contact real devices: `Lorx.FakeDeviceAdapter` answers
+every device request, and an endpoint it does not know raises an error.
+
 Focused tests exist for `DeviceState` decision logic. Recommended additions:
 
 - Mode persistence (future)
@@ -296,10 +300,10 @@ TBD
 
 ## 17. CI & Deployment
 
-| Workflow  | File                           | Trigger                                     | Branch Scope   | Purpose                                                        |
-| --------- | ------------------------------ | ------------------------------------------- | -------------- | -------------------------------------------------------------- |
-| Elixir CI | `.github/workflows/build.yml`  | `push` (any branch)                         | `*`            | Compile & basic validation (deps fetch + compile)              |
-| Deploy    | `.github/workflows/deploy.yml` | `workflow_run` (after successful Elixir CI) | `release` only | Build & push container image, create release tag, deploy stack |
+| Workflow  | File                           | Trigger                                              | Purpose                                                          |
+| --------- | ------------------------------ | ---------------------------------------------------- | ---------------------------------------------------------------- |
+| Elixir CI | `.github/workflows/build.yml`  | `push` on any branch except `release`; `workflow_call` | Format check, compile with warnings as errors, tests             |
+| Deploy    | `.github/workflows/deploy.yml` | `push` on `release`                                  | Run Elixir CI, build and push the image, migrate, deploy         |
 
 ### Badges
 
@@ -312,32 +316,13 @@ You can add these badges (uncomment if you like) at the top of the README:
 
 ### Flow Summary
 
-1. Any push to any branch triggers the Elixir CI workflow.
-2. If (and only if) the branch is `release` and CI concludes with `success`, the Deploy workflow is triggered via `workflow_run`.
-3. Deploy workflow stages:
-   - `precheck`: Ensures CI succeeded and branch == `release`.
-   - `setup`: Generates a timestamp-based version (format `YYYY.MMDD.HHMM`).
-   - `package`: Builds and pushes a Docker image to GHCR (`ghcr.io/emadb/lorx:<version>`).
-   - `tag-and-release`: Creates a GitHub Release with the same version.
-   - `deploy`: Downloads release artifacts (compose file), performs a stack deploy on the self-hosted runner.
+1. A push to any branch except `release` runs Elixir CI.
+2. A push to `release` runs the Deploy workflow, in this order:
+   - `checks`: runs Elixir CI. If it fails, nothing is built or deployed.
+   - `build`: builds the image and pushes it to GHCR, tagged with the run number and `latest`.
+   - `deploy`: pulls the image, applies pending migrations with `/app/bin/migrate`, then restarts the service.
 
-### Versioning Strategy
-
-The version is time-based (build timestamp). This avoids collisions without manual tagging. If you later introduce semantic versions you can replace the `setup` step logic.
-
-### Redeploy / Rerun Behavior
-
-Re-running the successful CI for a `release` branch commit will (by default) trigger the Deploy workflow again and thus a new version (since timestamp regenerated). If you want to prevent redeploys via rerun, add a guard checking `run_attempt == 1` inside `precheck`.
-
-### Concurrency / Rate Limiting (Optional Enhancements)
-
-Add to the Deploy workflow to prevent overlapping deploys:
-
-```
-concurrency:
-   group: deploy-release
-   cancel-in-progress: true
-```
+Only one deploy runs at a time (`concurrency: deploy`). A failed migration stops the deploy and leaves the running version in place.
 
 ### Required Secrets / Vars
 
@@ -364,7 +349,7 @@ docker build -t ghcr.io/emadb/lorx:dev .
 
 ### Future Improvements
 
-- Add test (mix test) & dialyzer steps to CI before compile.
+- Add a dialyzer step to CI.
 - Cache deps & build artifacts (actions/cache) for faster runs.
 - Add a security scan (e.g., Trivy or Grype) on the image before push.
 - Push SBOM (CycloneDX) alongside the image.

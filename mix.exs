@@ -5,7 +5,7 @@ defmodule Lorx.MixProject do
     [
       app: :lorx,
       version: "0.1.1",
-      elixir: "~> 1.19.5",
+      elixir: "~> 1.20",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
@@ -39,7 +39,7 @@ defmodule Lorx.MixProject do
       {:postgrex, "~> 0.21"},
       {:phoenix_html, "~> 4.2"},
       {:phoenix_live_reload, "~> 1.6", only: :dev},
-      {:phoenix_live_view, "~> 1.0"},
+      {:phoenix_live_view, "~> 1.1.36"},
       {:floki, "~> 0.38", only: :test},
       {:mock, "~> 0.3.9", only: :test},
       {:phoenix_live_dashboard, "~> 0.8"},
