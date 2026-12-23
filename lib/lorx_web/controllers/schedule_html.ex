@@ -1,6 +1,8 @@
 defmodule LorxWeb.ScheduleHTML do
   use LorxWeb, :html
 
+  alias Lorx.Management.Schedule
+
   embed_templates "schedule_html/*"
 
   @doc """
@@ -14,32 +16,7 @@ defmodule LorxWeb.ScheduleHTML do
 
   # Helpers for the schedule index UI
   @doc false
-  def active_now?(%{start_time: start_time, end_time: end_time, days: days}) do
-    # Normalize day flags to booleans
-    flags =
-      Enum.map(days, fn
-        true -> true
-        "true" -> true
-        _ -> false
-      end)
-
-    # Determine today's index (1..7 with Monday=1)
-    day_idx = Date.day_of_week(Date.utc_today()) - 1
-
-    # If today is inactive, it's not active now
-    if Enum.at(flags, day_idx) != true do
-      false
-    else
-      # Get current local time and compare with schedule slot
-      %NaiveDateTime{hour: h, minute: m, second: s} = NaiveDateTime.local_now()
-      {:ok, now} = Time.new(h, m, s)
-
-      case Time.compare(start_time, end_time) do
-        :lt -> Time.compare(now, start_time) != :lt and Time.compare(now, end_time) == :lt
-        _ -> Time.compare(now, start_time) != :lt or Time.compare(now, end_time) == :lt
-      end
-    end
-  end
+  def active_now?(schedule), do: Schedule.active_at?(schedule, NaiveDateTime.local_now())
 
   @doc false
   def days_summary(days) when is_list(days) do

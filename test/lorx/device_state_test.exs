@@ -9,7 +9,7 @@ defmodule Lorx.DeviceStateTest do
          temp,
          target_temp,
          status,
-         days \\ ["true", "true", "true", "true", "true", "true", "true"]
+         days \\ [true, true, true, true, true, true, true]
        ) do
     [
       {DeviceClient, [],
@@ -25,8 +25,8 @@ defmodule Lorx.DeviceStateTest do
            [
              %Schedule{
                temp: target_temp,
-               start_time: NaiveDateTime.add(NaiveDateTime.local_now(), -10),
-               end_time: NaiveDateTime.add(NaiveDateTime.local_now(), +10),
+               start_time: ~T[00:00:00],
+               end_time: ~T[00:00:00],
                device_id: 1,
                days: days
              }
@@ -82,16 +82,8 @@ defmodule Lorx.DeviceStateTest do
   end
 
   test "current_temp=18 target_temp=20 only for today status=:idle => should switch on" do
-    today = Date.day_of_week(Date.utc_today())
-
-    days =
-      List.update_at(
-        [false, false, false, false, false, false, false],
-        today - 1,
-        fn _ ->
-          "true"
-        end
-      )
+    today = NaiveDateTime.local_now() |> NaiveDateTime.to_date() |> Date.day_of_week()
+    days = Enum.map(1..7, &(&1 == today))
 
     with_mocks stub(18, 20, :idle, days) do
       new_state =

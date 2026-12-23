@@ -67,7 +67,7 @@ Con `:rest_for_one`, se il `DynamicSupervisor` cade, il supervisore riavvia anch
 
 **Rimedio:** restituire `{:ok, reading} | {:error, reason}`, mantenere il server attivo in caso di errore e mettere i misuratori sotto un supervisore separato. `Lorx.ExternalMeter.Server` segue già in buona parte questo schema.
 
-### 3. Gli orari dei programmi usano fuso e giorno sbagliati (dal codice)
+### 3. Gli orari dei programmi usano fuso e giorno sbagliati (dal codice): RISOLTO, voce 3 del piano
 
 **Dove:** `lib/lorx/shelly/device_state.ex:128-144`, `lib/lorx_web/controllers/schedule_html.ex:17-42`, `Dockerfile`, `docker-compose-prod.yml`
 

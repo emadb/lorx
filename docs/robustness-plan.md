@@ -1,7 +1,7 @@
 # Lorx: piano di consolidamento
 
 Riferimento: `docs/robustness-review.md` (i numeri tra parentesi sono i punti della revisione).
-Stato del piano: voce 1 approvata il 2026-12-23, le altre in attesa di approvazione. Ogni voce è rilasciabile da sola.
+Stato del piano: voci 1 e 3 completate il 2026-12-23, le altre in attesa di approvazione. Ogni voce è rilasciabile da sola.
 
 ## Decisioni tecniche
 
@@ -21,6 +21,7 @@ Stato del piano: voce 1 approvata il 2026-12-23, le altre in attesa di approvazi
 - **Esito (2026-12-23):** 48 test su 48, format e compilazione strict puliti, in locale e in un container `elixir:1.20.5-otp-27` con gli stessi passi della CI. L'immagine di produzione si compila, applica le 9 migrazioni e risponde 200 sulle pagine principali. I workflow su GitHub e il deploy reale non sono stati eseguiti.
 - **Soluzione adottata:** nei test un adapter Tesla in memoria sostituisce la rete, quindi non è servito modificare `application.ex`.
 - **Correzione collegata:** `enabled` ora vale `true` anche nello schema, come nel database.
+- **Correzione dopo il primo run su GitHub (51315023431):** eliminando un dispositivo appena creato, il processo andava in crash ripetuto. Ora termina normalmente, e fermare un processo già terminato non è un errore. Anticipa una parte della voce 7.
 - **Emerso:** `mix hex.audit` segnala vulnerabilità note in `tesla`, `mint`, `ecto`, `db_connection`, `postgrex`, `swoosh` e `decimal`. Da trattare in una voce separata.
 
 ### 2. Segreti e accesso (4): `todo`
@@ -30,11 +31,13 @@ Stato del piano: voce 1 approvata il 2026-12-23, le altre in attesa di approvazi
 - **Verifica:** l'app non si avvia senza i segreti; le pagine e `/api/current` rispondono 401 senza credenziali; la dashboard si connette dall'host configurato.
 - **A tuo carico:** creare i secret su GitHub e cambiare la password del database.
 
-### 3. Fuso orario e fasce notturne (3): `todo`
+### 3. Fuso orario e fasce notturne (3): `done`
 
 - **Obiettivo:** programmi attivi nell'ora e nel giorno corretti, con una sola funzione pura per controllo e UI.
 - **File:** `Dockerfile`, `docker-compose-prod.yml`, `lib/lorx/management/schedule.ex`, `lib/lorx/management.ex`, `lib/lorx/shelly/device_state.ex`, `lib/lorx_web/controllers/schedule_html.ex`, test.
 - **Verifica:** test su fascia diurna, notturna, passaggio domenica-lunedì, estremi e sovrapposizioni; nel container `NaiveDateTime.local_now/0` restituisce l'ora italiana.
+- **Soluzione adottata:** `Schedule.active_at?/2` e `Schedule.find_active/2`, funzioni pure che ricevono l'ora locale. Una fascia notturna appartiene al giorno in cui inizia. Con fasce sovrapposte vince quella creata per prima.
+- **Esito (2026-12-23):** 57 test su 57, format e compilazione strict puliti; nell'immagine di produzione, con il `TZ` del compose, l'ora locale è quella italiana. Rilascio in produzione non eseguito.
 - **Effetto al rilascio:** i programmi si attiveranno 1 ora prima di adesso (2 in estate).
 
 ### 4. Errori espliciti e supervisione (1, 2, 6, 7, 16): `todo`

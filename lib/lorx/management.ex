@@ -63,6 +63,8 @@ defmodule Lorx.Management do
   def list_schedules(device_id) do
     Schedule
     |> where([d], d.device_id == ^device_id)
+    # When windows overlap, the first schedule wins: keep the order stable.
+    |> order_by([d], asc: d.id)
     |> preload(:device)
     |> Repo.all()
   end

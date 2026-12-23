@@ -1,4 +1,6 @@
 defmodule Lorx.DeviceState do
+  alias Lorx.Management.Schedule
+
   @threshold 0.5
   @away_temp 16
 
@@ -17,7 +19,7 @@ defmodule Lorx.DeviceState do
 
   defp load_device(%__MODULE__{} = state, device) do
     schedules = Lorx.Management.list_schedules(device.id)
-    sched = get_current_schedule(schedules)
+    sched = Schedule.find_active(schedules, NaiveDateTime.local_now())
 
     state = %__MODULE__{
       state
@@ -85,7 +87,7 @@ defmodule Lorx.DeviceState do
 
   def update_state(%__MODULE__{mode: :auto} = state) do
     schedules = Lorx.Management.list_schedules(state.device.id)
-    sched = get_current_schedule(schedules)
+    sched = Schedule.find_active(schedules, NaiveDateTime.local_now())
 
     case DeviceClient.get_temp(state.device.ip) do
       {:ok, :error} -> state
@@ -129,23 +131,5 @@ defmodule Lorx.DeviceState do
       new_state
       | updated?: new_state != state
     }
-  end
-
-  defp get_current_schedule(schedules) do
-    %NaiveDateTime{hour: h, minute: m, second: s} = NaiveDateTime.local_now()
-    {:ok, now} = Time.new(h, m, s)
-    day = Date.day_of_week(Date.utc_today())
-
-    schedules
-    |> Enum.filter(fn %{days: days} -> Enum.at(days, day - 1) end)
-    |> Enum.find(fn %{start_time: start_time, end_time: end_time} ->
-      case Time.compare(start_time, end_time) do
-        :lt ->
-          Time.compare(now, start_time) != :lt and Time.compare(now, end_time) == :lt
-
-        _ ->
-          Time.compare(now, start_time) != :lt or Time.compare(now, end_time) == :lt
-      end
-    end)
   end
 end

@@ -103,7 +103,10 @@ else keep
 ```
 
 Scheduling:
-`get_current_schedule/1` filters by current weekday + time range (supports overnight windows) using a `days` array of string flags (`"true"/"false"`).
+`Lorx.Management.Schedule.active_at?/2` compares the schedule with the server's local
+time and weekday. The production compose file sets `TZ=Europe/Rome`. An overnight
+window belongs to the day it starts on: Monday 22:00–06:00 ends on Tuesday morning.
+If windows overlap, the schedule created first wins.
 
 ### 3.4 Lorx.Collector.Monitor (GenServer)
 
