@@ -107,7 +107,7 @@ Scheduling:
 
 ### 3.4 Lorx.Collector.Monitor (GenServer)
 
-Subscribes to `"temperature_notification"` and periodically persists snapshots to `temperature_history` respecting `saving_interval` (ms). Throttles writes: only inserts when interval elapsed since last save.
+Subscribes to `"temperature_notification"` and periodically persists snapshots to `temperature_history` respecting `saving_interval` (ms). Throttles writes: only inserts when the interval has elapsed since the last save of the same device.
 
 ### 3.5 LiveView Layer
 

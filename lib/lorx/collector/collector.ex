@@ -9,7 +9,13 @@ defmodule Lorx.Collector.Monitor do
 
   def init([]) do
     saving_interval = Application.get_env(:lorx, :device)[:saving_interval]
-    initial_state = %{last_saved: DateTime.utc_now(), saving_interval: saving_interval}
+
+    initial_state = %{
+      started_at: DateTime.utc_now(),
+      last_saved: %{},
+      saving_interval: saving_interval
+    }
+
     {:ok, initial_state, {:continue, :setup}}
   end
 
@@ -19,7 +25,10 @@ defmodule Lorx.Collector.Monitor do
   end
 
   def handle_info(%Lorx.NotifyTemp{} = data, state) do
-    if interval_elapsed?(state.last_saved, state.saving_interval) do
+    # Devices never saved so far are throttled from the collector start time.
+    last_saved = Map.get(state.last_saved, data.device_id, state.started_at)
+
+    if interval_elapsed?(last_saved, state.saving_interval) do
       target_temp =
         if is_integer(data.target_temp), do: data.target_temp * 1.0, else: data.target_temp
 
@@ -32,8 +41,7 @@ defmodule Lorx.Collector.Monitor do
       }
 
       Repo.insert!(t)
-      new_state = %{state | last_saved: DateTime.utc_now()}
-      {:noreply, new_state}
+      {:noreply, put_in(state.last_saved[data.device_id], DateTime.utc_now())}
     else
       {:noreply, state}
     end
