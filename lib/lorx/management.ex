@@ -14,6 +14,8 @@ defmodule Lorx.Management do
 
   def get_device!(id), do: Repo.get!(Device, id)
 
+  def get_device(id), do: Repo.get(Device, id)
+
   def create_device(attrs \\ %{}) do
     result =
       %Device{}

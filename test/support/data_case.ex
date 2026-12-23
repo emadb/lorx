@@ -38,12 +38,12 @@ defmodule Lorx.DataCase do
   def setup_sandbox(tags) do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Lorx.Repo, shared: not tags[:async])
 
-    on_exit(fn ->
-      # Device processes use the sandbox connection, so they must stop first.
-      # Async tests do not share their connection and must not start devices.
-      unless tags[:async], do: stop_devices()
-      Ecto.Adapters.SQL.Sandbox.stop_owner(pid)
-    end)
+    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+
+    # Callbacks run in reverse order: device processes use the sandbox connection,
+    # so they stop first. Keeping the callbacks separate releases the connection
+    # even if stopping a device fails. Async tests must not start devices.
+    unless tags[:async], do: on_exit(&stop_devices/0)
   end
 
   defp stop_devices do

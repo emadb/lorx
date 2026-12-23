@@ -9,7 +9,13 @@ defmodule Lorx.DeviceState do
   end
 
   def load(%__MODULE__{} = state) do
-    device = Lorx.Management.get_device!(state.id)
+    case Lorx.Management.get_device(state.id) do
+      nil -> {:error, :not_found}
+      device -> {:ok, load_device(state, device)}
+    end
+  end
+
+  defp load_device(%__MODULE__{} = state, device) do
     schedules = Lorx.Management.list_schedules(device.id)
     sched = get_current_schedule(schedules)
 

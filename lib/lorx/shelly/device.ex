@@ -21,13 +21,22 @@ defmodule Lorx.Device do
 
   def stop(id) do
     GenServer.stop(via_tuple(id), :normal)
+  catch
+    # The process was not running, or stopped on its own in the meantime.
+    :exit, {:noproc, _} -> :ok
+    :exit, {{:normal, _}, _} -> :ok
   end
 
   def handle_continue(:setup, state) do
-    Process.send_after(self(), :check_temp, 0)
-    new_state = Lorx.DeviceState.load(state)
+    case Lorx.DeviceState.load(state) do
+      {:ok, new_state} ->
+        Process.send_after(self(), :check_temp, 0)
+        {:noreply, new_state}
 
-    {:noreply, new_state}
+      # Deleted before the process could load it: a normal stop avoids restarts.
+      {:error, :not_found} ->
+        {:stop, :normal, state}
+    end
   end
 
   def handle_info(:check_temp, state) do
