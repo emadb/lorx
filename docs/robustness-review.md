@@ -113,7 +113,7 @@ Inoltre `Management.list_schedules/1` non ordina i risultati: se due fasce si so
 
 ## Alti
 
-### 5. Il filtro per dispositivo dello storico non filtra (riprodotto)
+### 5. Il filtro per dispositivo dello storico non filtra (riprodotto): RISOLTO, voce 5 del piano
 
 **Dove:** `lib/lorx/management.ex:135` e `:160`, chiamata da `temperature_history_controller.ex:9`
 

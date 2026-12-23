@@ -4,10 +4,9 @@ defmodule LorxWeb.TemperatureHistoryController do
 
   def index(conn, params) do
     {:ok, {from_dt, to_dt}} = parse_range(params)
-    device_id = Map.get(params, "device_id")
-
-    entries = Management.get_history_sampled(from_dt, to_dt, normalize_device(device_id))
     devices = Management.list_devices()
+    device_id = selected_device_id(devices, params["device_id"])
+    entries = Management.list_history(from_dt, to_dt, device_id: device_id)
 
     render(conn, :index,
       entries: entries,
@@ -61,6 +60,8 @@ defmodule LorxWeb.TemperatureHistoryController do
     end
   end
 
-  defp normalize_device(id) when id in [nil, "", "all"], do: nil
-  defp normalize_device(id), do: String.to_integer(id)
+  # An unknown or malformed id selects no device, which means all of them.
+  defp selected_device_id(devices, param) do
+    Enum.find_value(devices, fn device -> if to_string(device.id) == param, do: device.id end)
+  end
 end

@@ -1,7 +1,7 @@
 # Lorx: piano di consolidamento
 
 Riferimento: `docs/robustness-review.md` (i numeri tra parentesi sono i punti della revisione).
-Stato del piano: voci 1, 3 e 4 completate il 2026-12-23, le altre in attesa di approvazione. Ogni voce è rilasciabile da sola.
+Stato del piano: voci 1, 3, 4 e 5 completate il 2026-12-23, le altre in attesa di approvazione. Ogni voce è rilasciabile da sola.
 
 ## Decisioni tecniche
 
@@ -56,11 +56,14 @@ Stato del piano: voci 1, 3 e 4 completate il 2026-12-23, le altre in attesa di a
 - **Limite:** un database non disponibile a lungo può ancora far riavviare l'applicazione.
 - **Decisione (2026-12-23):** in AUTO, se il sensore non è leggibile, il relè resta com'è, anche se è acceso. Nessuno spegnimento automatico.
 
-### 5. Filtro dello storico (5): `todo`
+### 5. Filtro dello storico (5): `done`
 
 - **Obiettivo:** il filtro restituisce solo il dispositivo scelto.
 - **File:** `lib/lorx/management.ex`, `temperature_history_controller.ex`, test.
 - **Verifica:** test di regressione con più dispositivi; un ID non valido non causa un errore 500.
+
+- **Soluzione adottata:** un'unica `Management.list_history/3` con opzioni `:device_id` e `:max_points`; rimosse le varianti ambigue e due funzioni inutilizzate. Il menu ha la voce "Tutti i dispositivi", usata anche per gli ID non validi. `max_points` è ora un limite effettivo: prima si poteva arrivare quasi al doppio.
+- **Per la voce 7:** il menu elenca solo i dispositivi attivi, quindi lo storico di uno disattivato non sarà selezionabile. Da decidere in quella voce.
 
 ### 6. Modalità persistente (9; il punto 8 è già risolto): `todo`
 

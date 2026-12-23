@@ -13,11 +13,8 @@
     <div>
       <label class="label"><span class="label-text">Dispositivo</span></label>
       <select name="device_id" class="select select-bordered select-sm w-full">
-        <option
-          :for={d <- @devices}
-          value={to_string(d.id)}
-          selected={to_string(d.id) == (@selected_device_id || "")}
-        >
+        <option value="" selected={@selected_device_id == nil}>Tutti i dispositivi</option>
+        <option :for={d <- @devices} value={d.id} selected={d.id == @selected_device_id}>
           {d.name}
         </option>
       </select>

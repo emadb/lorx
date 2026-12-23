@@ -135,4 +135,42 @@ defmodule Lorx.ManagementTest do
       assert %Ecto.Changeset{} = Management.change_device(device)
     end
   end
+
+  describe "list_history/3" do
+    alias Lorx.Collector.TemperatureEntry
+    alias Lorx.Management.Device
+
+    @from ~U[2026-12-01 00:00:00Z]
+    @to ~U[2026-12-01 00:01:39Z]
+
+    setup do
+      device = Repo.insert!(%Device{name: "some name", ip: "some ip"})
+
+      # The last entry falls just after the range.
+      for second <- 0..100 do
+        Repo.insert!(%TemperatureEntry{
+          device_id: device.id,
+          temp: 20.0,
+          timestamp: DateTime.add(@from, second)
+        })
+      end
+
+      :ok
+    end
+
+    test "returns the entries in the range, oldest first" do
+      timestamps = Enum.map(Management.list_history(@from, @to), & &1.timestamp)
+
+      assert timestamps == Enum.map(0..99, &DateTime.add(@from, &1))
+    end
+
+    test "never returns more than max_points, spread over the whole range" do
+      for {max_points, expected} <- [{100, 100}, {99, 50}, {60, 50}, {10, 10}, {1, 1}] do
+        assert length(Management.list_history(@from, @to, max_points: max_points)) == expected
+      end
+
+      last = @from |> Management.list_history(@to, max_points: 10) |> List.last()
+      assert last.timestamp == DateTime.add(@from, 90)
+    end
+  end
 end
