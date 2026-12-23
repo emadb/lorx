@@ -9,11 +9,12 @@
   <.live_component
     :for={d <- @devices}
     module={LorxWeb.DeviceComponent}
-    id={d.id}
+    id={d.device_id}
     name={d.name}
     status={d.status}
     temp={d.temp}
     target_temp={d.target_temp}
     mode={d.mode}
+    error={d.error}
   />
 </div>

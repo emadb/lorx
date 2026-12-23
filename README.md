@@ -41,13 +41,30 @@ Lorx.Supervisor (one_for_one)
 ├─ DNSCluster (optional / clustering)
 ├─ Phoenix.PubSub (Lorx.PubSub)
 ├─ Finch (HTTP client)
-├─ LorxWeb.Endpoint (HTTP + WebSocket)
-├─ Registry (Lorx.Device.Registry)  # name -> device process
-├─ Lorx.DeviceSupervisor (DynamicSupervisor)
-└─ Lorx.Collector.Monitor (GenServer)
+├─ Lorx.Collector.Monitor (GenServer)
+├─ Lorx.DevicesSupervisor (rest_for_one)
+│  ├─ Registry (Lorx.Device.Registry)  # device id -> process and last snapshot
+│  ├─ Lorx.DeviceSupervisor (DynamicSupervisor)
+│  └─ device loader                    # starts one Lorx.Device per enabled device
+├─ Lorx.MetersSupervisor (one_for_one)
+│  ├─ Lorx.PowerMeter.Server
+│  └─ Lorx.ExternalMeter.Server
+└─ LorxWeb.Endpoint (HTTP + WebSocket)
 ```
 
-On startup `Lorx.DeviceSupervisor.spawn_children/0` starts one `Lorx.Device` GenServer per row in `devices`.
+The loader runs at startup and again whenever `Lorx.DeviceSupervisor` restarts, so
+devices do not disappear after a crash. The meters have their own supervisor because
+they must not affect the heating control.
+
+### Failure handling
+
+- Device requests go through `Lorx.JsonClient`. It returns `{:ok, map}` or
+  `{:error, reason}` for network errors, timeouts, HTTP errors and invalid payloads.
+- A failed poll sets `error` in the snapshot and keeps the last known values. The
+  dashboard shows the device as not reachable, `/api/current` reports the status
+  `error`, and nothing is written to the history.
+- If only the temperature is unreadable, the manual modes still drive the relay. In
+  auto mode the relay is left as it is.
 
 ---
 
@@ -70,23 +87,23 @@ Responsibilities:
 
 Internal cycle:
 
-1. `init/1` seeds a minimal `DeviceState` then schedules `:setup`
-2. `handle_continue(:setup)` loads DB device + schedules + first temp/status, then triggers immediate poll
+1. `init/1` creates an empty `DeviceState`
+2. `handle_continue(:setup)` loads the device from the database, publishes a first snapshot and triggers a poll
 3. `handle_info(:check_temp)` every poll interval:
-   - Recompute new state via `DeviceState.update_state/1`
-   - Broadcast telemetry (always) to `temperature_notification`
-   - Broadcast dashboard update (only if `updated?`) to `dashboard`
+   - Recompute the state via `DeviceState.update_state/1`
+   - Store the snapshot in the registry
+   - Broadcast it to `temperature_notification` (always) and to `status_updated` (only if it changed)
 
 Public API:
 
-- `get_status(id)` – synchronous snapshot (returns full internal state; slated for narrowing)
+- `list_snapshots()` – last snapshot of every device, read from the registry without waiting for the processes
 - `set_mode(id, mode)` – asynchronous override (`:auto | :on | :off`)
 
 ### 3.3 Lorx.DeviceState (Pure Logic Module)
 
 Holds and transforms device state.
 
-Fields: `:device, :schedules, :temp, :prev_temp, :status, :target_temp, :updated?, :mode`.
+Fields: `:id, :device, :temp, :status, :target_temp, :mode, :error`.
 
 Mode branches:
 
@@ -114,7 +131,7 @@ Subscribes to `"temperature_notification"` and periodically persists snapshots t
 
 ### 3.5 LiveView Layer
 
-**LorxWeb.LiveDashboard** – On mount: fetches all devices, queries each device process for current state, subscribes to `"dashboard"`, and updates each `DeviceComponent` via `send_update/2` upon new broadcasts.
+**LorxWeb.LiveDashboard** – On mount: fetches all devices, reads the device snapshots, subscribes to `"status_updated"`, and updates each `DeviceComponent` via `send_update/2` upon new broadcasts.
 
 **LorxWeb.DeviceComponent** – Renders a device card with temperature, target, status badge, and three mode buttons. On button click:
 
@@ -126,10 +143,12 @@ Subscribes to `"temperature_notification"` and periodically persists snapshots t
 
 ## 4. PubSub Channels & Events
 
-| Topic                      | Producer                                | Consumers                | Payload                                                    |
-| -------------------------- | --------------------------------------- | ------------------------ | ---------------------------------------------------------- |
-| `temperature_notification` | Each `Lorx.Device` on every poll        | `Lorx.Collector.Monitor` | `%Lorx.NotifyTemp{device_id,temp,status,target_temp,mode}` |
-| `dashboard`                | Each `Lorx.Device` only when `updated?` | LiveDashboard (UI)       | Same struct                                                |
+| Topic                      | Producer                                 | Consumers                | Payload                                          |
+| -------------------------- | ---------------------------------------- | ------------------------ | ------------------------------------------------ |
+| `temperature_notification` | Each `Lorx.Device` on every poll         | `Lorx.Collector.Monitor` | `%Lorx.NotifyTemp{}`                             |
+| `status_updated`           | Each `Lorx.Device` when something changed | LiveDashboard (UI)       | `%Lorx.NotifyTemp{}`                             |
+| `power_consumption`        | `Lorx.PowerMeter.Server` on every poll   | LiveDashboard (UI)       | `{:power_consumption, {:ok, map} \| {:error, reason}}` |
+| `external_temperature`     | `Lorx.ExternalMeter.Server` on every poll | LiveDashboard (UI)      | `{:external_temperature, number \| :error}`      |
 
 Reasoning: decouple high-frequency polling from UI refresh (UI only when state materially changes) while still capturing regular telemetry for history.
 
@@ -152,7 +171,7 @@ Fields: `device_id`, `timestamp`, `temp`, `device_status`, `target_temp` (+ row 
 
 ### Derived / In-Memory Only
 
-`mode` (currently not persisted; defaults to `:auto` on restart) and `updated?` diff flag.
+`mode` (currently not persisted; defaults to `:auto` on restart).
 
 ---
 
@@ -161,19 +180,18 @@ Fields: `device_id`, `timestamp`, `temp`, `device_status`, `target_temp` (+ row 
 | Concern             | Database                         | Process State                  | Notes                              |
 | ------------------- | -------------------------------- | ------------------------------ | ---------------------------------- |
 | Device identity     | ✔                                | Cached in `DeviceState.device` | Reloaded at load only              |
-| Schedules           | ✔                                | `DeviceState.schedules`        | Re-fetched each poll (optimizable) |
+| Schedules           | ✔                                | ✖                              | Fetched at each poll in auto mode  |
 | Current temperature | ✖                                | `DeviceState.temp`             | From `DeviceClient`                |
 | Device status       | History in `temperature_history` | `DeviceState.status`           | Live vs historical                 |
 | Target temperature  | Derived (from schedule)          | `DeviceState.target_temp`      | 0 if none active                   |
 | Mode                | ✖                                | `DeviceState.mode`             | Reset to `:auto` after restart     |
-| Updated flag        | ✖                                | `DeviceState.updated?`         | Broadcast gating                   |
 
 ---
 
 ## 7. Data & Control Flow (End-to-End)
 
-1. User opens dashboard → LiveView mounts → loads DB devices → queries each device process → initial render.
-2. Each `Lorx.Device` polls: reads hardware → computes new state → broadcasts telemetry (always) & dashboard diff (conditional).
+1. User opens dashboard → LiveView mounts → loads DB devices → reads the device snapshots → initial render.
+2. Each `Lorx.Device` polls: reads hardware → computes new state → stores the snapshot → broadcasts telemetry (always) & dashboard diff (conditional).
 3. Collector persists samples at configured interval.
 4. User toggles mode → LiveComponent event → `set_mode/2` cast → device recomputes state immediately → broadcast updates UI.
 
@@ -193,12 +211,9 @@ Fields: `device_id`, `timestamp`, `temp`, `device_status`, `target_temp` (+ row 
 1. Mode not persisted (loss across restarts).
 2. Schedule reload every poll (introduces DB overhead).
 3. `days` stored as string flags instead of booleans or bitmask.
-4. Lack of failure handling / backoff around `DeviceClient` I/O.
-5. `get_status/1` leaks full internal struct (violates encapsulation).
-6. `updated?` consistency in manual branches (ensure always set).
-7. No authentication / multi-tenant boundary yet.
-8. No caching for schedule lookups or diffing.
-9. Absence of rate limiting for mode toggles.
+4. No authentication / multi-tenant boundary yet.
+5. No caching for schedule lookups or diffing.
+6. Absence of rate limiting for mode toggles.
 
 ---
 
@@ -208,7 +223,6 @@ Short Term:
 
 - Persist `mode` (migration + schema + restore on load)
 - Normalize `days` to booleans
-- Extract `DeviceView` for safe public snapshot
 - Cache schedules with change invalidation
 
 Medium Term:
@@ -259,7 +273,6 @@ Focused tests exist for `DeviceState` decision logic. Recommended additions:
 
 - Mode persistence (future)
 - Schedule boundary (overnight, single-day) tests
-- PubSub integration tests (broadcast gating on `updated?`)
 
 ---
 

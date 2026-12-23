@@ -21,7 +21,7 @@ Non verificato: `mix test` (PostgreSQL non era raggiungibile), l'applicazione co
 
 ## Critici
 
-### 1. Un sensore difettoso ferma il controllo di tutti i dispositivi (riprodotto)
+### 1. Un sensore difettoso ferma il controllo di tutti i dispositivi (riprodotto): RISOLTO, voce 4 del piano
 
 **Dove:** `lib/lorx/shelly/device_client.ex:7`, `lib/lorx/shelly/device_state.ex:97-112`, `lib/lorx/application.ex:33`
 
@@ -57,7 +57,7 @@ end
 
 Con `:rest_for_one`, se il `DynamicSupervisor` cade, il supervisore riavvia anche i figli successivi, quindi il `Task` ricarica i dispositivi. Il meccanismo è stato provato in isolamento: 2 figli prima del crash, 2 dopo.
 
-### 2. Il misuratore di potenza può chiudere l'intera applicazione (riprodotto)
+### 2. Il misuratore di potenza può chiudere l'intera applicazione (riprodotto): RISOLTO, voce 4 del piano
 
 **Dove:** `lib/lorx/power_meter/api_client.ex:4-17`, `lib/lorx/power_meter/server.ex:33-36`
 
@@ -133,7 +133,7 @@ end
 
 Regola generale: le clausole di una funzione con la stessa arità devono distinguere forme diverse dello stesso argomento, non argomenti con significati diversi.
 
-### 6. Gli errori sono rappresentati come successi (riprodotto)
+### 6. Gli errori sono rappresentati come successi (riprodotto): RISOLTO, voce 4 del piano
 
 **Dove:** `lib/lorx/shelly/device_client.ex`, `lib/lorx/shelly/device_state.ex:24-58`
 
@@ -161,7 +161,7 @@ end
 
 `get_json/2` accetta solo lo stato 200 e usa `Jason.decode/1`. Aggiungere allo stato `last_seen_at` e `last_error`, mostrare "non raggiungibile" nella UI e non salvare nello storico le letture mancate.
 
-### 7. L'I/O di rete blocca i processi e la dashboard (dal codice)
+### 7. L'I/O di rete blocca i processi e la dashboard (dal codice): RISOLTO, voce 4 del piano
 
 **Dove:** `lib/lorx/shelly/device.ex:33-36` e `:60`, `live_dashboard.ex:12-16`, `api/current_controller.ex:7-9`
 
@@ -171,7 +171,7 @@ end
 
 **Rimedio:** impostare un timeout di connessione breve (1–2 secondi) in un unico client Tesla. Poi pubblicare l'ultimo stato in una tabella ETS letta dalla UI, oppure eseguire il polling con `Task.Supervisor.async_nolink`. Suggerisco ETS: è più semplice e le letture non dipendono dai dispositivi.
 
-### 8. In modalità manuale la dashboard non si aggiorna (riprodotto)
+### 8. In modalità manuale la dashboard non si aggiorna (riprodotto): RISOLTO, voce 4 del piano
 
 **Dove:** `lib/lorx/shelly/device_state.ex:40-78`, `device.ex:48`
 
@@ -253,7 +253,7 @@ Se l'app o la rete cadono, il relè resta acceso. I dispositivi Shelly Gen2 acce
 
 `temperature_history` non ha indici oltre alla chiave primaria. Il campionamento carica tutte le righe in memoria e poi ne scarta la maggior parte. Aggiungere un indice su `(device_id, timestamp)`, aggregare in SQL per intervalli e definire una durata di conservazione. Aggiungere anche `null: false` alle colonne obbligatorie e la validazione di `ip`, oggi una stringa libera inserita nell'URL.
 
-### 16. Calcoli del misuratore di potenza
+### 16. Calcoli del misuratore di potenza: RISOLTO, voce 4 del piano
 
 **Dove:** `lib/lorx/power_meter/server.ex:43-64` e `:91-100`
 

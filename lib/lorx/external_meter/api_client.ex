@@ -1,14 +1,11 @@
 defmodule Lorx.ExternalMeter.ApiClient do
+  alias Lorx.JsonClient
+
   def get_temp(ip) do
-    with {:ok, response} <- Tesla.get("http://#{ip}/temp"),
-         200 <- response.status,
-         {:ok, %{"temp" => temp}} <- Jason.decode(response.body),
-         true <- is_number(temp) do
-      {:ok, temp * 1.0}
-    else
-      _ -> {:error, :invalid_reading}
+    case JsonClient.get("http://#{ip}/temp") do
+      {:ok, %{"temp" => temp}} when is_number(temp) -> {:ok, temp * 1.0}
+      {:ok, _} -> {:error, :invalid_payload}
+      {:error, reason} -> {:error, reason}
     end
-  rescue
-    _ -> {:error, :invalid_reading}
   end
 end

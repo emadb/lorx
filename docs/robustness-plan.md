@@ -1,7 +1,7 @@
 # Lorx: piano di consolidamento
 
 Riferimento: `docs/robustness-review.md` (i numeri tra parentesi sono i punti della revisione).
-Stato del piano: voci 1 e 3 completate il 2026-12-23, le altre in attesa di approvazione. Ogni voce è rilasciabile da sola.
+Stato del piano: voci 1, 3 e 4 completate il 2026-12-23, le altre in attesa di approvazione. Ogni voce è rilasciabile da sola.
 
 ## Decisioni tecniche
 
@@ -40,11 +40,21 @@ Stato del piano: voci 1 e 3 completate il 2026-12-23, le altre in attesa di appr
 - **Esito (2026-12-23):** 57 test su 57, format e compilazione strict puliti; nell'immagine di produzione, con il `TZ` del compose, l'ora locale è quella italiana. Rilascio in produzione non eseguito.
 - **Effetto al rilascio:** i programmi si attiveranno 1 ora prima di adesso (2 in estate).
 
-### 4. Errori espliciti e supervisione (1, 2, 6, 7, 16): `todo`
+### 4. Errori espliciti e supervisione (1, 2, 6, 7, 16): `done`
 
 - **Obiettivo:** un dispositivo o misuratore guasto non influisce sugli altri.
 - **File:** `lib/lorx/shelly/*`, `lib/lorx/power_meter/*`, `lib/lorx/collector/collector.ex`, `lib/lorx/application.ex`, dashboard e API, test.
 - **Verifica:** con `tC: null`, JSON non valido, HTTP 500, connessione rifiutata e timeout, gli altri dispositivi restano attivi; terminando il `DynamicSupervisor` i dispositivi vengono ricaricati; la dashboard si apre con un dispositivo irraggiungibile; le letture mancate non finiscono nello storico.
+
+- **Soluzione adottata:**
+  - `Lorx.JsonClient` restituisce `{:ok, map} | {:error, reason}`, con timeout di 2 secondi per la connessione e per ogni attesa di dati. Usa Mint in modalità passiva, così i messaggi TCP tardivi non arrivano ai GenServer.
+  - `Lorx.DevicesSupervisor` (`:rest_for_one`) ricarica i dispositivi se il loro supervisore riparte; `Lorx.MetersSupervisor` isola i misuratori.
+  - L'ultimo stato è salvato nel `Registry`: dashboard e API non attendono i processi. Non è servita una tabella ETS dedicata.
+  - L'energia (`wh`) conta solo il tempo coperto da letture valide.
+- **Anticipato dalla voce 6:** la dashboard riceve gli aggiornamenti anche in modalità manuale; `updated?` è stato rimosso.
+- **Esito (2026-12-23):** 78 test su 78. Release di prova con 7 dispositivi simulati, di cui 6 guasti, e misuratore irraggiungibile: nessun riavvio, storico solo per il dispositivo sano, dispositivi ricaricati dopo la terminazione del supervisore. Hardware reale e aspetto nel browser non verificati.
+- **Limite:** un database non disponibile a lungo può ancora far riavviare l'applicazione.
+- **Decisione (2026-12-23):** in AUTO, se il sensore non è leggibile, il relè resta com'è, anche se è acceso. Nessuno spegnimento automatico.
 
 ### 5. Filtro dello storico (5): `todo`
 
@@ -52,11 +62,11 @@ Stato del piano: voci 1 e 3 completate il 2026-12-23, le altre in attesa di appr
 - **File:** `lib/lorx/management.ex`, `temperature_history_controller.ex`, test.
 - **Verifica:** test di regressione con più dispositivi; un ID non valido non causa un errore 500.
 
-### 6. Modalità persistente e stato aggiornato (8, 9): `todo`
+### 6. Modalità persistente (9; il punto 8 è già risolto): `todo`
 
-- **Obiettivo:** ON/OFF sopravvive ai riavvii e la dashboard si aggiorna anche in modalità manuale.
+- **Obiettivo:** ON/OFF sopravvive ai riavvii.
 - **File:** nuova migrazione, `lib/lorx/management/device.ex`, `lib/lorx/management.ex`, `lib/lorx/shelly/*`, `device_component.ex`, test.
-- **Verifica:** migrazione su database vuoto ed esistente; OFF mantenuto dopo il riavvio del processo; una variazione di temperatura in ON aggiorna la dashboard.
+- **Verifica:** migrazione su database vuoto ed esistente; OFF mantenuto dopo il riavvio del processo.
 
 ### 7. Ciclo di vita dei dispositivi (10): `todo`
 

@@ -10,24 +10,14 @@ defmodule LorxWeb.DeviceComponent do
       <div class="card-body flex flex-row justify-between items-start">
         <div class="flex flex-col gap-2">
           <h2 class="card-title">
-            <div class={[
-              "badge",
-              case @status do
-                :idle ->
-                  "badge-ghost"
-
-                :heating ->
-                  "badge-success"
-
-                _ ->
-                  IO.inspect(@status, label: ">>>>")
-                  "badge-error"
-              end
-            ]} />
+            <div class={["badge", status_class(@error, @status)]} />
             {@name}
           </h2>
 
-          <h1 class="text-5xl font-bold">{@temp}°C</h1>
+          <h1 class={["text-5xl font-bold", @error && "opacity-40"]}>
+            {if @temp, do: "#{@temp}°C", else: "--"}
+          </h1>
+          <div :if={@error} class="text-red-600">Non raggiungibile</div>
           <div class="text-neutral-content">{@target_temp}°C</div>
         </div>
 
@@ -78,6 +68,10 @@ defmodule LorxWeb.DeviceComponent do
     </div>
     """
   end
+
+  defp status_class(error, _status) when error != nil, do: "badge-error"
+  defp status_class(nil, :heating), do: "badge-success"
+  defp status_class(nil, _status), do: "badge-ghost"
 
   def handle_event("set_mode", %{"mode" => mode}, socket) when mode in ["on", "off", "auto"] do
     atom_mode = String.to_existing_atom(mode)

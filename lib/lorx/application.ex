@@ -14,25 +14,17 @@ defmodule Lorx.Application do
       {Phoenix.PubSub, name: Lorx.PubSub},
       # Start the Finch HTTP client for sending emails
       {Finch, name: Lorx.Finch},
-      # Start a worker by calling: Lorx.Worker.start_link(arg)
-      # {Lorx.Worker, arg},
-      # Start to serve requests, typically the last entry
-      LorxWeb.Endpoint,
-      {Registry, [keys: :unique, name: Lorx.Device.Registry]},
-      Lorx.DeviceSupervisor,
       {Lorx.Collector.Monitor, []},
-      {Lorx.PowerMeter.Server, []},
-      {Lorx.ExternalMeter.Server, []}
+      Lorx.DevicesSupervisor,
+      Lorx.MetersSupervisor,
+      # Start to serve requests when everything they read is available
+      LorxWeb.Endpoint
     ]
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Lorx.Supervisor]
-    res = Supervisor.start_link(children, opts)
-
-    _ = Lorx.DeviceSupervisor.spawn_children()
-
-    res
+    Supervisor.start_link(children, opts)
   end
 
   # Tell Phoenix to update the endpoint configuration

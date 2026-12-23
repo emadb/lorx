@@ -1,9 +1,18 @@
 defmodule Lorx.PowerMeter.Server do
-  use GenServer, restart: :transient
+  @moduledoc """
+  Polls the power meter, raises the overload alarm and stores the consumption.
+  """
+
+  use GenServer
+
+  require Logger
+
+  alias Lorx.PowerMeter.ApiClient
   alias Lorx.PowerMeter.PowerEntry
   alias Lorx.Repo
 
-  @fifteen_minutes 900_000
+  @polling_interval 5_000
+  @saving_interval_seconds 900
   @alarm_duration 1_500
   @overload_count_max 3
 
@@ -11,91 +20,86 @@ defmodule Lorx.PowerMeter.Server do
     GenServer.start_link(__MODULE__, [], name: __MODULE__)
   end
 
+  @impl true
   def init([]) do
-    {:ok,
-     %{
-       values: [],
-       last_saved: DateTime.utc_now(),
-       overload_counter: 0
-     }, {:continue, :setup}}
+    send(self(), :check_consumption)
+
+    {:ok, %{values: [], last_saved: DateTime.utc_now(), overload_counter: 0, error: nil}}
   end
 
-  def get_status() do
-    GenServer.call(__MODULE__, :get_status)
-  end
-
-  def handle_continue(:setup, state) do
-    Process.send_after(self(), :check_consumption, 0)
-
-    {:noreply, state}
-  end
-
+  @impl true
   def handle_info(:check_consumption, state) do
-    pm_ip = Application.get_env(:lorx, :device)[:pm_ip]
-    Process.send_after(self(), :check_consumption, 5000)
-    value = Lorx.PowerMeter.ApiClient.get_consumption(pm_ip)
+    Process.send_after(self(), :check_consumption, @polling_interval)
+    result = ApiClient.get_consumption(settings()[:pm_ip])
 
-    Phoenix.PubSub.broadcast(Lorx.PubSub, "power_consumption", value)
+    Phoenix.PubSub.broadcast(Lorx.PubSub, "power_consumption", {:power_consumption, result})
 
-    max_power = Application.get_env(:lorx, :device)[:max_power]
-    overloads = overload?(value, max_power, state.overload_counter)
-
-    if interval_elapsed?(state.last_saved, @fifteen_minutes) do
-      w = average(state.values)
-
-      pe = %PowerEntry{
-        timestamp: DateTime.utc_now() |> DateTime.truncate(:second),
-        w: w,
-        wh: w * 0.25
-      }
-
-      Repo.insert!(pe)
-
-      new_state = %{
-        state
-        | last_saved: DateTime.utc_now(),
-          values: [],
-          overload_counter: overloads
-      }
-
-      {:noreply, new_state}
-    else
-      values = state.values ++ [value]
-      {:noreply, %{state | values: values, overload_counter: overloads}}
-    end
+    {:noreply, handle_reading(result, state)}
   end
 
   def handle_info(:unset_alarm, state) do
-    pm_ip = Application.get_env(:lorx, :device)[:pm_ip]
-    Lorx.PowerMeter.ApiClient.unset_alarm(pm_ip)
+    log_failure(ApiClient.unset_alarm(settings()[:pm_ip]), "alarm off")
     {:noreply, state}
   end
 
-  # TODO: non tornare tutto lo stato
-  def handle_call(:get_status, _from, state) do
-    {:reply, {:ok, state}, state}
+  @doc false
+  def handle_reading({:ok, %{act_power: watt}}, state) do
+    if state.error, do: Logger.info("Power meter is readable again")
+
+    state = %{
+      state
+      | values: [watt | state.values],
+        overload_counter: check_overload(watt, state.overload_counter),
+        error: nil
+    }
+
+    if DateTime.diff(DateTime.utc_now(), state.last_saved) >= @saving_interval_seconds,
+      do: save(state),
+      else: state
   end
 
-  defp average(values) do
-    values
-    |> Enum.reduce(0, fn e, acc -> acc + e.act_power end)
-    |> then(fn sum -> sum / Enum.count(values) end)
-    |> then(fn avg -> round(avg * 1000) / 1000 end)
+  # A missing reading is neither an overload nor a consumption of zero.
+  def handle_reading({:error, reason}, state) do
+    if state.error == nil, do: Logger.warning("Power meter is not readable: #{inspect(reason)}")
+    %{state | error: reason}
   end
 
-  defp interval_elapsed?(last_saved, saving_interval) do
-    delta = DateTime.add(last_saved, div(saving_interval, 1000), :second)
-    DateTime.before?(delta, DateTime.utc_now())
+  defp save(state) do
+    now = DateTime.utc_now()
+
+    Repo.insert!(%PowerEntry{
+      timestamp: DateTime.truncate(now, :second),
+      w: average(state.values),
+      wh: energy(state.values)
+    })
+
+    %{state | values: [], last_saved: now}
   end
 
-  defp overload?(%{act_power: watt}, max, count)
-       when watt > max and count >= @overload_count_max do
-    pm_ip = Application.get_env(:lorx, :device)[:pm_ip]
-    Lorx.PowerMeter.ApiClient.set_alarm(pm_ip)
-    Process.send_after(self(), :unset_alarm, @alarm_duration)
-    0
+  defp average(values), do: Float.round(Enum.sum(values) / length(values), 3)
+
+  # Each reading covers one polling interval, so time without readings is not counted.
+  defp energy(values), do: Float.round(Enum.sum(values) * @polling_interval / 3_600_000, 3)
+
+  defp check_overload(watt, count) do
+    cond do
+      watt <= settings()[:max_power] ->
+        0
+
+      count < @overload_count_max ->
+        count + 1
+
+      true ->
+        log_failure(ApiClient.set_alarm(settings()[:pm_ip]), "alarm on")
+        Process.send_after(self(), :unset_alarm, @alarm_duration)
+        0
+    end
   end
 
-  defp overload?(%{act_power: watt}, max, count) when watt > max, do: count + 1
-  defp overload?(%{act_power: _}, _, _), do: 0
+  defp log_failure(:ok, _command), do: :ok
+
+  defp log_failure({:error, reason}, command),
+    do: Logger.error("Power meter command failed (#{command}): #{inspect(reason)}")
+
+  defp settings, do: Application.get_env(:lorx, :device)
 end

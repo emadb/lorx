@@ -24,6 +24,11 @@ defmodule Lorx.Collector.Monitor do
     {:noreply, state}
   end
 
+  # The snapshot carries old values when the last poll failed.
+  def handle_info(%Lorx.NotifyTemp{error: error}, state) when error != nil do
+    {:noreply, state}
+  end
+
   def handle_info(%Lorx.NotifyTemp{} = data, state) do
     # Devices never saved so far are throttled from the collector start time.
     last_saved = Map.get(state.last_saved, data.device_id, state.started_at)

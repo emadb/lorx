@@ -1,5 +1,5 @@
 defmodule Lorx.ExternalMeter.Server do
-  use GenServer, restart: :transient
+  use GenServer
 
   require Logger
 

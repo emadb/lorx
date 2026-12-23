@@ -9,23 +9,7 @@ defmodule LorxWeb.LiveDashboard do
 
     {:ok, external_meter} = Lorx.ExternalMeter.Server.get_status()
 
-    devices =
-      Lorx.DeviceSupervisor.list_children_ids()
-      |> Enum.map(fn id ->
-        elem(Device.get_status(id), 1)
-      end)
-      |> Enum.map(fn d ->
-        %{
-          id: d.id,
-          name: d.device.name,
-          temp: d.temp,
-          status: d.status,
-          target_temp: d.target_temp,
-          mode: d.mode
-        }
-      end)
-
-    {:ok, assign(socket, devices: devices, external_meter: external_meter)}
+    {:ok, assign(socket, devices: Device.list_snapshots(), external_meter: external_meter)}
   end
 
   def handle_info(%Lorx.NotifyTemp{} = data, socket) do
@@ -34,7 +18,8 @@ defmodule LorxWeb.LiveDashboard do
       temp: data.temp,
       status: data.status,
       target_temp: data.target_temp,
-      mode: data.mode
+      mode: data.mode,
+      error: data.error
     )
 
     {:noreply, socket}
@@ -49,12 +34,8 @@ defmodule LorxWeb.LiveDashboard do
     {:noreply, socket}
   end
 
-  def handle_info(data, socket) do
-    send_update(LorxWeb.PowerConsumptionComponent,
-      id: "power-consumption",
-      w: data.act_power,
-      current: data.current
-    )
+  def handle_info({:power_consumption, result}, socket) do
+    send_update(LorxWeb.PowerConsumptionComponent, id: "power-consumption", power: result)
 
     {:noreply, socket}
   end

@@ -3,6 +3,7 @@ defmodule Lorx.DeviceStateTest do
   alias Lorx.DeviceState
   alias Lorx.Management.Schedule
   use ExUnit.Case
+  import ExUnit.CaptureLog
   import Mock
 
   defp stub(
@@ -36,13 +37,11 @@ defmodule Lorx.DeviceStateTest do
     ]
   end
 
-  def initial_state(prev_temp, status) do
+  def initial_state(temp, status) do
     %DeviceState{
       id: 1,
       device: %Device{id: 1, ip: "0.0.0.0"},
-      schedules: [],
-      prev_temp: prev_temp,
-      temp: 0,
+      temp: temp,
       status: status,
       mode: :auto
     }
@@ -124,5 +123,51 @@ defmodule Lorx.DeviceStateTest do
       assert new_state.status == :idle
       assert_called(DeviceClient.switch_off("0.0.0.0"))
     end
+  end
+
+  describe "with a faulty device" do
+    test "a relay that rejects the command keeps its real status" do
+      with_mocks stub_faults(switch_on: {:error, {:http_status, 500}}) do
+        state = %{initial_state(18.0, :idle) | mode: :on}
+
+        assert capture_log(fn ->
+                 assert %{status: :idle, temp: 18.0, error: nil} = DeviceState.update_state(state)
+               end) =~ "Relay command failed"
+      end
+    end
+
+    test "an unreadable sensor never moves the relay in auto mode" do
+      with_mocks stub_faults(get_temp: {:error, :invalid_payload}) do
+        new_state = DeviceState.update_state(initial_state(18.0, :idle))
+
+        assert %{status: :idle, temp: 18.0, error: :invalid_payload} = new_state
+        assert_not_called(DeviceClient.switch_on(:_))
+      end
+    end
+
+    test "manual off works even if the sensor is unreadable" do
+      with_mocks stub_faults(get_temp: {:error, :invalid_payload}, get_status: {:ok, :heating}) do
+        state = %{initial_state(18.0, :heating) | mode: :off}
+
+        assert %{status: :idle, error: :invalid_payload} = DeviceState.update_state(state)
+      end
+    end
+
+    test "an unreachable device keeps the last known values" do
+      with_mocks stub_faults(get_status: {:error, :timeout}) do
+        new_state = DeviceState.update_state(initial_state(18.0, :heating))
+
+        assert %{status: :heating, temp: 18.0, error: :timeout} = new_state
+        assert_not_called(DeviceClient.get_temp(:_))
+      end
+    end
+  end
+
+  # Healthy answers, with the given functions replaced.
+  defp stub_faults(faults) do
+    [{DeviceClient, [], functions} | other_mocks] = stub(18.0, 25.0, :idle)
+    replaced = Enum.map(faults, fn {name, result} -> {name, fn _ip -> result end} end)
+
+    [{DeviceClient, [], Keyword.merge(functions, replaced)} | other_mocks]
   end
 end

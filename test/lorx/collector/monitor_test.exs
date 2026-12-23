@@ -46,6 +46,14 @@ defmodule Lorx.Collector.MonitorTest do
     assert saved_device_ids() == []
   end
 
+  test "does not save the old values carried by a failed poll", %{first: first} do
+    message = %NotifyTemp{device_id: first, temp: 20.5, status: :idle, error: :timeout}
+    state = state_started(seconds_ago: 901)
+
+    assert Monitor.handle_info(message, state) == {:noreply, state}
+    assert saved_device_ids() == []
+  end
+
   defp state_started(seconds_ago: seconds) do
     {:ok, state, _} = Monitor.init([])
 

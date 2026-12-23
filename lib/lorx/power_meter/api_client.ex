@@ -1,40 +1,28 @@
 defmodule Lorx.PowerMeter.ApiClient do
-  require Logger
+  @moduledoc """
+  Reads the Shelly power meter and drives its alarm relay.
+  """
+
+  alias Lorx.JsonClient
 
   def get_consumption(ip) do
-    "http://#{ip}/rpc/EM1.GetStatus?id=0"
-    |> Tesla.get!()
-    |> then(fn r -> r.body end)
-    |> Jason.decode!()
-    |> then(fn d ->
-      %{
-        power_factor: d["pf"],
-        act_power: d["act_power"],
-        voltage: d["voltage"],
-        current: d["current"]
-      }
-    end)
-  end
+    case JsonClient.get("http://#{ip}/rpc/EM1.GetStatus?id=0") do
+      {:ok, %{"act_power" => power, "current" => current}}
+      when is_number(power) and is_number(current) ->
+        {:ok, %{act_power: power * 1.0, current: current * 1.0}}
 
-  def set_alarm(ip) do
-    case Tesla.get("http://#{ip}/rpc/Switch.Set?id=0&on=true") do
       {:ok, _} ->
-        {:ok, :on}
+        {:error, :invalid_payload}
 
-      {:error, e} ->
-        Logger.error("PowerMeter.switch_on(#{ip})", %{error: e})
-        {:ok, :error}
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  def unset_alarm(ip) do
-    case Tesla.get("http://#{ip}/rpc/Switch.Set?id=0&on=false") do
-      {:ok, _} ->
-        {:ok, :on}
+  def set_alarm(ip), do: switch(ip, true)
+  def unset_alarm(ip), do: switch(ip, false)
 
-      {:error, e} ->
-        Logger.error("PowerMeter.switch_off(#{ip})", %{error: e})
-        {:ok, :error}
-    end
+  defp switch(ip, on?) do
+    with {:ok, _} <- JsonClient.get("http://#{ip}/rpc/Switch.Set?id=0&on=#{on?}"), do: :ok
   end
 end

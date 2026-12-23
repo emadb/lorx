@@ -11,48 +11,16 @@ defmodule LorxWeb.PowerConsumptionComponent do
      )}
   end
 
-  def update(assigns, socket) do
-    # Handle updates from send_update
-    consumption_kw =
-      if assigns[:w] do
-        assigns.w / 1000
-      else
-        socket.assigns.current_consumption
-      end
-
-    external_temp =
-      if Map.has_key?(assigns, :external_temp),
-        do: assigns.external_temp,
-        else: socket.assigns.external_temp
-
-    external_configured? =
-      if Map.has_key?(assigns, :external_configured?),
-        do: assigns.external_configured?,
-        else: socket.assigns.external_configured?
-
-    {:ok,
-     assign(socket,
-       current_consumption: consumption_kw,
-       external_temp: external_temp,
-       external_configured?: external_configured?,
-       current: assigns[:current] || socket.assigns.current
-     )}
+  def update(%{power: {:ok, reading}}, socket) do
+    {:ok, assign(socket, current_consumption: reading.act_power / 1000, current: reading.current)}
   end
 
-  def handle_info(power_data, socket) when is_map(power_data) do
-    # Convert watts to kilowatts
-    consumption_kw =
-      if power_data.act_power do
-        power_data.act_power / 1000
-      else
-        0
-      end
+  def update(%{power: {:error, _reason}}, socket) do
+    {:ok, assign(socket, current_consumption: :error, current: :error)}
+  end
 
-    {:noreply,
-     assign(socket,
-       current_consumption: consumption_kw,
-       current: power_data.current
-     )}
+  def update(assigns, socket) do
+    {:ok, assign(socket, Map.take(assigns, [:external_temp, :external_configured?]))}
   end
 
   def render(assigns) do
@@ -62,12 +30,15 @@ defmodule LorxWeb.PowerConsumptionComponent do
         <div class="grid grid-cols-3 gap-4 w-full">
           <div class="text-center">
             <div class="text-sm text-gray-500 mb-1">Potenza</div>
-            <%= if @current_consumption do %>
-              <div class="text-xl font-bold">
-                {:erlang.float_to_binary(@current_consumption, decimals: 3)} kW
-              </div>
-            <% else %>
-              <div class="text-gray-500">--</div>
+            <%= case @current_consumption do %>
+              <% nil -> %>
+                <div class="text-gray-500">--</div>
+              <% :error -> %>
+                <div class="text-red-600">Errore</div>
+              <% kilowatt -> %>
+                <div class="text-xl font-bold">
+                  {:erlang.float_to_binary(kilowatt, decimals: 3)} kW
+                </div>
             <% end %>
           </div>
 
@@ -88,12 +59,13 @@ defmodule LorxWeb.PowerConsumptionComponent do
 
           <div class="text-center">
             <div class="text-sm text-gray-500 mb-1">Corrente</div>
-            <%= if @current do %>
-              <div class="text-xl font-bold">
-                {Float.round(@current, 2)} A
-              </div>
-            <% else %>
-              <div class="text-gray-500">--</div>
+            <%= case @current do %>
+              <% nil -> %>
+                <div class="text-gray-500">--</div>
+              <% :error -> %>
+                <div class="text-red-600">Errore</div>
+              <% ampere -> %>
+                <div class="text-xl font-bold">{Float.round(ampere, 2)} A</div>
             <% end %>
           </div>
         </div>

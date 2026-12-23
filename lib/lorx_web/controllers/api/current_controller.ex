@@ -4,17 +4,13 @@ defmodule LorxWeb.Api.CurrentController do
 
   def index(conn, _params) do
     devices =
-      Lorx.DeviceSupervisor.list_children_ids()
-      |> Enum.map(fn id ->
-        {:ok, state} = Device.get_status(id)
-
-        %{
-          room_name: state.device.name,
-          temp: state.temp,
-          status: to_string(state.status)
-        }
+      Enum.map(Device.list_snapshots(), fn device ->
+        %{room_name: device.name, temp: device.temp, status: status(device)}
       end)
 
     json(conn, devices)
   end
+
+  defp status(%{error: nil, status: status}), do: to_string(status)
+  defp status(_unreadable_device), do: "error"
 end

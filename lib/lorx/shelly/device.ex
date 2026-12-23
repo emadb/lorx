@@ -1,18 +1,34 @@
 defmodule Lorx.Device do
+  @moduledoc """
+  Polls one device and publishes its snapshot.
+
+  The snapshot is stored in the registry, so readers never wait for the network
+  requests made by this process.
+  """
+
   use GenServer, restart: :transient
 
-  defp via_tuple(id), do: {:via, Registry, {Lorx.Device.Registry, id}}
+  require Logger
+
+  alias Lorx.DeviceState
+  alias Lorx.NotifyTemp
+
+  @registry Lorx.Device.Registry
+
+  defp via_tuple(id), do: {:via, Registry, {@registry, id}}
 
   def start_link([id]) do
     GenServer.start_link(__MODULE__, [id], name: via_tuple(id))
   end
 
-  def init([id]) do
-    {:ok, Lorx.DeviceState.init(id), {:continue, :setup}}
-  end
-
-  def get_status(id) do
-    GenServer.call(via_tuple(id), :get_status)
+  @doc """
+  Returns the last snapshot of every running device, ordered by id.
+  """
+  @spec list_snapshots() :: [%NotifyTemp{}]
+  def list_snapshots do
+    @registry
+    |> Registry.select([{{:_, :_, :"$1"}, [{:is_map, :"$1"}], [:"$1"]}])
+    |> Enum.sort_by(& &1.device_id)
   end
 
   def set_mode(id, mode) when mode in [:auto, :on, :off] do
@@ -27,10 +43,17 @@ defmodule Lorx.Device do
     :exit, {{:normal, _}, _} -> :ok
   end
 
+  @impl true
+  def init([id]) do
+    {:ok, DeviceState.init(id), {:continue, :setup}}
+  end
+
+  @impl true
   def handle_continue(:setup, state) do
-    case Lorx.DeviceState.load(state) do
+    case DeviceState.load(state) do
       {:ok, new_state} ->
-        Process.send_after(self(), :check_temp, 0)
+        publish(new_state)
+        send(self(), :check_temp)
         {:noreply, new_state}
 
       # Deleted before the process could load it: a normal stop avoids restarts.
@@ -39,45 +62,57 @@ defmodule Lorx.Device do
     end
   end
 
+  @impl true
   def handle_info(:check_temp, state) do
     polling_interval = Application.get_env(:lorx, :device)[:polling_interval]
     Process.send_after(self(), :check_temp, polling_interval)
-    new_state = Lorx.DeviceState.update_state(state)
 
-    evt_payload = %Lorx.NotifyTemp{
-      device_id: new_state.device.id,
-      temp: new_state.temp,
-      status: new_state.status,
-      target_temp: new_state.target_temp,
-      mode: new_state.mode
-    }
+    new_state = DeviceState.update_state(state)
+    log_transition(state, new_state)
+    snapshot = publish(new_state)
 
-    Phoenix.PubSub.broadcast(Lorx.PubSub, "temperature_notification", evt_payload)
+    Phoenix.PubSub.broadcast(Lorx.PubSub, "temperature_notification", snapshot)
 
-    if new_state.updated? do
-      Phoenix.PubSub.broadcast(Lorx.PubSub, "status_updated", evt_payload)
+    if snapshot != snapshot(state) do
+      Phoenix.PubSub.broadcast(Lorx.PubSub, "status_updated", snapshot)
     end
 
     {:noreply, new_state}
   end
 
-  # TODO: non tornare tutto lo stato
-  def handle_call(:get_status, _from, state) do
-    {:reply, {:ok, state}, state}
-  end
-
+  @impl true
   def handle_cast({:set_mode, mode}, state) do
-    new_state = Lorx.DeviceState.update_state(%{state | mode: mode})
+    new_state = DeviceState.update_state(%{state | mode: mode})
+    log_transition(state, new_state)
 
-    evt_payload = %Lorx.NotifyTemp{
-      device_id: new_state.device.id,
-      temp: new_state.temp,
-      status: new_state.status,
-      target_temp: new_state.target_temp,
-      mode: new_state.mode
-    }
-
-    Phoenix.PubSub.broadcast(Lorx.PubSub, "status_updated", evt_payload)
+    Phoenix.PubSub.broadcast(Lorx.PubSub, "status_updated", publish(new_state))
     {:noreply, new_state}
   end
+
+  defp publish(state) do
+    snapshot = snapshot(state)
+    Registry.update_value(@registry, state.id, fn _ -> snapshot end)
+    snapshot
+  end
+
+  defp snapshot(state) do
+    %NotifyTemp{
+      device_id: state.id,
+      name: state.device.name,
+      temp: state.temp,
+      status: state.status,
+      target_temp: state.target_temp,
+      mode: state.mode,
+      error: state.error
+    }
+  end
+
+  # Logged once per change: a device can stay offline for days.
+  defp log_transition(%{error: nil}, %{error: reason} = state) when reason != nil,
+    do: Logger.warning("Device #{state.device.name} is not readable: #{inspect(reason)}")
+
+  defp log_transition(%{error: reason}, %{error: nil} = state) when reason != nil,
+    do: Logger.info("Device #{state.device.name} is readable again")
+
+  defp log_transition(_old_state, _new_state), do: :ok
 end
