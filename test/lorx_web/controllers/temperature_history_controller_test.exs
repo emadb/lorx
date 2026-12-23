@@ -47,6 +47,33 @@ defmodule LorxWeb.TemperatureHistoryControllerTest do
     end
   end
 
+  test "sends the thermostat status to the chart of a single device", %{
+    conn: conn,
+    kitchen: kitchen
+  } do
+    Repo.insert!(%TemperatureEntry{
+      device_id: kitchen.id,
+      temp: 11.1,
+      device_status: :heating,
+      target_temp: 16.0,
+      timestamp: ~U[2026-12-01 11:00:00Z]
+    })
+
+    html = history(conn, to_string(kitchen.id))
+
+    assert count(html, "h: 0 }") == 10
+    assert count(html, "h: 1 }") == 1
+    assert html =~ "const heating = true"
+    refute html =~ "Seleziona un dispositivo"
+  end
+
+  test "disables the thermostat bands when several devices are shown", %{conn: conn} do
+    html = history(conn, "")
+
+    assert html =~ "const heating = false"
+    assert html =~ "Seleziona un dispositivo"
+  end
+
   defp history(conn, device_id) do
     conn
     |> get(~p"/temperature_history", Map.put(@range, "device_id", device_id))
